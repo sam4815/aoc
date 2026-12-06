@@ -5,20 +5,17 @@
 
 (def lights (->> (str/split (str/trim (slurp "input.txt")) #"\n")
                  (map #(map Integer/parseInt (re-seq #"\d+" %)))
-                 (reduce (fn [outer [a & other]]
-                           (reduce
-                             (fn [inner b]
-                               (assoc (assoc inner b (conj (get inner b []) a)) a (conj (get inner a []) b)))
-                             outer
-                             other))
+                 (reduce (fn [g [a & bs]]
+                           (reduce #(-> %
+                                        (update %2 (fnil conj []) a)
+                                        (update a (fnil conj []) %2))
+                                   g bs))
                          {})))
 
-(def corners (filter #(= 2 (count (val %))) lights))
-
-(defn permutations [corners]
-  (if (empty? corners) '(())
-    (for [x corners y (permutations (remove #{x} corners))]
-      (cons x y))))
+(defn permutations [xs]
+  (if (seq xs)
+    (for [x xs, p (permutations (remove #{x} xs))] (cons x p))
+    [[]]))
 
 (defn count-steps [lights start]
   (loop [queue [{ :light start :steps 0 }] seen {}]
@@ -30,23 +27,20 @@
                          (map (fn [l] { :light l :steps (inc steps)}) (get lights light)))
                  (assoc seen light steps)))))))
 
-(def corner-steps (map #(count-steps lights (key %)) corners))
+(defn get-grid [size [bl br tl tr]]
+  (reduce (fn [grid light]
+            (assoc grid light [(/ (+ (- (get bl light) (get br light)) size) 2)
+                               (/ (+ (- (get bl light) (get tl light)) size) 2)]))
+          {}
+          (keys bl)))
+
+(def corner-steps (map #(count-steps lights (key %))
+                       (filter #(= 2 (count (val %))) lights)))
+
 (def minimum-steps (apply merge-with min corner-steps))
-(def grid-size (apply max (vals minimum-steps)))
 
-(defn get-grid [[bl br tl tr]]
-  (let [coords (for [x (range (inc grid-size)) y (range (inc grid-size))] [x y]) candidates (keys bl)]
-    (reduce (fn [grid [x y]]
-              (assoc grid (first (filter (fn [light]
-                                           (and (= (+ x y) (get bl light))
-                                                (= (+ (- grid-size x) y) (get br light))
-                                                (= (+ x (- grid-size y)) (get tl light))
-                                                (= (+ (- grid-size x) (- grid-size y)) (get tr light))))
-                                         candidates)) [x y]))
-            {}
-            coords)))
-
-(def grids (filter #(= (count (keys %)) (count (keys lights))) (map get-grid (permutations corner-steps))))
+(def grids (filter #(= (count (keys %)) (count (keys lights)))
+                   (map (partial get-grid (apply max (vals minimum-steps))) (permutations corner-steps))))
 
 (def adjusted-grids (map (fn [grid]
                            (let [[x1 y1] (get grid 1)
