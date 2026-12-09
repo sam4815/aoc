@@ -31,14 +31,6 @@
         :when (< i j)]
     [x y]))
 
-(defn find-between-match [[a b]]
-  (let [[c d] (get a :references)
-        [e f] (get b :references)]
-    (if (= c e) [{ :kind :equal :target d :reference f } { :kind :equal :target f :reference d }]
-      (if (= c f) [{ :kind :equal :target d :reference e } { :kind :equal :target e :reference d }]
-        (if (= d e) [{ :kind :equal :target c :reference f } { :kind :equal :target f :reference c }]
-          (if (= d f) [{ :kind :equal :target c :reference e } { :kind :equal :target e :reference c }]))))))
-
 (defn find-start-match [[a b]]
   (if (= (get a :end) (get b :end))
     [{ :kind :equal :target (get a :middle) :reference (get b :middle) }
@@ -47,12 +39,6 @@
       [{ :kind :equal :target (get a :end) :reference (get b :end) }
        { :kind :equal :target (get b :end) :reference (get a :end) }])))
 
-(defn find-from-match [[a b]]
-  (if (= (get a :offset) (get b :offset))
-    [{ :kind :equal :target (get a :reference) :reference (get b :reference) }
-     { :kind :equal :target (get b :reference) :reference (get a :reference) }]))
-
-
 (def instructions (->> (str/split-lines (str/trim (slurp "input.txt")))
                        (map parse-instruction)
                        flatten
@@ -60,73 +46,59 @@
                                                             (conj (get acc (get instruction :target) []) instruction)))
                                {})))
 
-(def equivalents (->> (map (fn [[target instructions]] (filter #(= (get % :kind) :between) instructions)) instructions)
-                      (filter (fn [betweens] (>= (count betweens) 2)))
-                      (map get-combos)
-                      (map #(map find-between-match %))
-                      flatten
-                      distinct
-                      (filter #(some? %))))
-
 (defn get-offsets [source_id]
- (let [froms (filter #(= (get % :kind) :from) (get instructions source_id))]
+  (let [froms (filter #(= (get % :kind) :from) (get instructions source_id))]
     (map :offset froms)))
 
 (defn get-first-from [source_id]
   (let [froms (filter #(= (get % :kind) :from) (get instructions source_id))]
-      (first  froms)))
+    (first  froms)))
 
 (defn find-offset [source_id offset]
   (let [froms (filter #(= (get % :kind) :from) (get instructions source_id))]
     (first (filter #(= (get % :offset) offset) froms))))
 
 (defn count-froms [source_id]
- (let [froms (filter #(= (get % :kind) :from) (get instructions source_id))]
-   (count froms)))
+  (let [froms (filter #(= (get % :kind) :from) (get instructions source_id))]
+    (count froms)))
 
 (def betweens (->> (map (fn [[target instructions]] (filter #(= (get % :kind) :between) instructions)) instructions)
-                        (filter (fn [betweens] (>= (count betweens) 1)))
-                        flatten
-                        (map (fn [{:keys [target references]}]
-                               (let [[a b] (sort-by count-froms references)
-                                     matching (if (= 1 (count-froms a)) (find-offset b (first (get-offsets a))))]
-                                 (if matching [target (get (get-first-from a) :reference) (get matching :reference) (get matching :offset)]))))
-                        (filter #(some? %))))
+                   (filter (fn [betweens] (>= (count betweens) 1)))
+                   flatten
+                   (map (fn [{:keys [target references]}]
+                          (let [[a b] (sort-by count-froms references)
+                                matching (if (= 1 (count-froms a)) (find-offset b (first (get-offsets a))))]
+                            (if matching [target (get (get-first-from a) :reference)
+                                          (get matching :reference)
+                                          (get matching :offset)]))))
+                   (filter #(some? %))))
 
 (def more-offsets (->> (map (fn [[target instructions]] (filter #(= (get % :kind) :between) instructions)) instructions)
                        (filter (fn [betweens] (>= (count betweens) 1)))
                        flatten
                        (map (fn [{:keys [target references]}]
                               (let [matches (map (fn [[replacement a b offset]]
-                                                      (if (= (sort (vec references)) (sort [a b]))
-                                                        [{:kind :from :target replacement :reference target :offset offset}
-                                                         {:kind :from :target target :reference replacement
-                                                          :offset [(- (first offset)) (- (second offset))]}]))
-                                                    betweens)]
+                                                   (if (= (sort (vec references)) (sort [a b]))
+                                                     [{:kind :from :target replacement :reference target :offset offset}
+                                                      {:kind :from :target target :reference replacement
+                                                       :offset [(- (first offset)) (- (second offset))]}]))
+                                                 betweens)]
                                 (if matches matches))))
                        flatten
-                        (filter #(some? %))))
+                       (filter #(some? %))))
 
-(def equivs (->> (map (fn [[target instructions]] (filter #(= (get % :kind) :start) instructions)) instructions)
-                 (filter (fn [betweens] (>= (count betweens) 2)))
-                 (map get-combos)
-                 (map #(map find-start-match %))
-                 flatten
-                 distinct
-                 (filter #(some? %))))
-
-(def eqs (->> (map (fn [[target instructions]] (filter #(= (get % :kind) :from) instructions)) instructions)
-              (filter (fn [betweens] (>= (count betweens) 2)))
-              (map get-combos)
-              (map #(map find-from-match %))
-              flatten
-              distinct
-              (filter #(some? %))))
+(def more-starts (->> (map (fn [[target instructions]] (filter #(= (get % :kind) :start) instructions)) instructions)
+                      (filter (fn [betweens] (>= (count betweens) 2)))
+                      (map get-combos)
+                      (map #(map find-start-match %))
+                      flatten
+                      distinct
+                      (filter #(some? %))))
 
 (def combined (reduce (fn [acc instruction] (assoc acc (get instruction :target)
                                                    (conj (get acc (get instruction :target [])) instruction)))
                       instructions
-                      (concat eqs equivs equivalents more-offsets)))
+                      (concat more-starts more-offsets)))
 
 
 (defn find-locations [instructions located]
@@ -154,15 +126,7 @@
       (get located id)
       (let [limited (sort-by :target (apply concat (vals (filter (fn [[a b]] (not (contains? located a))) combined))))
             next-located (find-locations limited located)
-            new-locations (remove (set (keys located)) (keys next-located))
-            te (map (fn [ins] (update-vals ins (fn [a]
-                                                 (if (contains? located a)
-                                                  (str a " (MATCHED)" (str/join "," (get located a)))
-                                                  (if (seq? a)
-                                                    (map #(if (contains? located %)
-                                                            (str % " (MATCHED)" (str/join "," (get located %)))
-                                                            %)
-                                                         a) a))))) limited)]
+            new-locations (remove (set (keys located)) (keys next-located))]
         (if (= (count located) (count next-located)) nil
           (recur next-located))))))
 
